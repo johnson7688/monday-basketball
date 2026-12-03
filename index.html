@@ -109,7 +109,7 @@
     
     .columns-container {
       display: grid;
-      grid-template-columns: 2fr 1fr 1fr;
+      grid-template-columns: 3fr 2fr;
       gap: 16px;
       align-items: start;
     }
@@ -117,7 +117,7 @@
     @media (max-width: 768px) {
       .columns-container {
         grid-template-columns: 1fr;
-        gap: 0px;
+        gap: 12px;
       }
     }
     
@@ -133,11 +133,10 @@
     
     @media (max-width: 600px) {
       .list-title { font-size: 14px; }
-      #attendList .time-tag { display: none; }
     }
     .columns-container .card { padding: 16px; }
 
-    /* 精簡名單：一人一行、自動編號 */
+    /* 名單：一人一行、自動編號、欄位對齊 */
     ul { list-style: none; counter-reset: n; }
     li {
       background: #f8fafc;
@@ -145,28 +144,29 @@
       border-radius: 6px;
       margin-bottom: 4px;
       border: 1px solid var(--border);
-      display: flex;
+      display: grid;
+      grid-template-columns: 20px minmax(0, 1fr) 84px 64px auto;
       align-items: center;
-      gap: 6px;
+      column-gap: 6px;
       font-size: 14px;
       line-height: 1.3;
-      min-width: 0;
     }
     li::before {
       counter-increment: n; content: counter(n);
-      min-width: 18px; text-align: right; font-size: 11px; color: var(--text-light);
+      text-align: right; font-size: 11px; color: var(--text-light);
     }
-    .player-meta {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      flex: 1;
-      min-width: 0;
-    }
+    .player-meta { display: contents; }
     .player-meta span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    #attendList { display: grid; grid-template-columns: 1fr 1fr; column-gap: 6px; }
-    #attendList li { margin-bottom: 0; }
-    #attendList { row-gap: 4px; }
+    .identity-tag { justify-self: stretch; text-align: center; }
+    .attend-split { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .sub-title { font-size: 13px; font-weight: 700; margin-bottom: 6px; color: var(--text-light); }
+    .sub-title.season { color: #2563eb; }
+    .sub-title.casual { color: #059669; }
+    .empty-hint { font-size: 12px; color: var(--text-light); padding: 6px 4px; }
+    /* 正取兩欄較窄：標籤欄縮小 */
+    .attend-split li { grid-template-columns: 20px minmax(0, 1fr) 56px 60px auto; }
+    .side-col { display: flex; flex-direction: column; gap: 16px; }
+    .side-col .card, .columns-container > .card { margin-bottom: 0; }
     .identity-tag {
       font-size: 11px;
       padding: 2px 6px;
@@ -215,6 +215,15 @@
     .session-selector-zone {
       background: #ffedd5;
       border: 2px solid #fed7aa;
+    }
+    @media (max-width: 600px) {
+      /* 手機：正取季租／散打仍左右並排，只顯示編號＋名字（欄位標題已說明身分） */
+      .attend-split { gap: 6px; }
+      .attend-split li { grid-template-columns: 18px minmax(0, 1fr) auto; padding: 5px 6px; }
+      .attend-split .identity-tag, .attend-split .time-tag { display: none; }
+      /* 候補／請假：編號＋名字＋標籤＋時間 */
+      li { grid-template-columns: 18px minmax(0, 1fr) 76px 62px auto; }
+      .attend-split > div { min-width: 0; }
     }
   </style>
 </head>
@@ -281,9 +290,19 @@
   <div class="columns-container">
     <div class="card">
       <div class="list-title">🟢 正取 (<span id="attendCount">0</span>/<span id="capCount">20</span>)</div>
-      <ul id="attendList"></ul>
+      <div class="attend-split">
+        <div>
+          <div class="sub-title season">🔵 季租（<span id="seasonCount">0</span>）</div>
+          <ul id="attendList"></ul>
+        </div>
+        <div>
+          <div class="sub-title casual">🟢 散打遞補（<span id="casualCount">0</span>）</div>
+          <ul id="attendCasualList"></ul>
+        </div>
+      </div>
     </div>
 
+    <div class="side-col">
     <div class="card">
       <div class="list-title">🟠 候補 (<span id="waitCount">0</span>)</div>
       <ul id="waitList"></ul>
@@ -292,6 +311,7 @@
     <div class="card">
       <div class="list-title">⚪ 請假 (<span id="leaveCount">0</span>)</div>
       <ul id="leaveList"></ul>
+    </div>
     </div>
   </div>
 
@@ -527,7 +547,8 @@ adminBtn.addEventListener("click", () => {
 
 function renderList(data) {
   const attendList = document.getElementById("attendList"); const waitList = document.getElementById("waitList"); const leaveList = document.getElementById("leaveList");
-  attendList.innerHTML = ""; waitList.innerHTML = ""; leaveList.innerHTML = "";
+  const attendCasualList = document.getElementById("attendCasualList");
+  attendList.innerHTML = ""; attendCasualList.innerHTML = ""; waitList.innerHTML = ""; leaveList.innerHTML = "";
   
   const players = []; for (let id in data) { players.push({ id, ...data[id] }); }
   players.sort((a, b) => a.timestamp - b.timestamp);
@@ -572,7 +593,7 @@ function renderList(data) {
       let idx = casualPlayers.findIndex(c => c.name === player.name); 
       if (isClosed) { 
         if (idx !== -1 && idx < availableSlots) { 
-          idClass = "bg-green"; labelText = `散打(遞補 ${idx + 1})`; finalAttendCount++; 
+          idClass = "bg-green"; labelText = `遞補 ${idx + 1}`; finalAttendCount++; 
         } else { 
           idClass = "bg-orange"; labelText = `散打(候 ${idx - availableSlots + 1})`; isWaitZone = true; finalWaitCount++; 
         } 
@@ -610,7 +631,13 @@ function renderList(data) {
   });
   
   finalAttendSeasonListHTML.forEach(el => attendList.appendChild(el));
-  finalAttendCasualListHTML.forEach(el => attendList.appendChild(el));
+  finalAttendCasualListHTML.forEach(el => attendCasualList.appendChild(el));
+  document.getElementById("seasonCount").innerText = finalAttendSeasonListHTML.length;
+  document.getElementById("casualCount").innerText = finalAttendCasualListHTML.length;
+  if (!finalAttendCasualListHTML.length) {
+    attendCasualList.innerHTML = `<div class="empty-hint">${isClosed ? "無散打遞補" : "截止後依候補順序遞補"}</div>`;
+  }
+  if (!finalAttendSeasonListHTML.length) attendList.innerHTML = `<div class="empty-hint">尚無季租報名</div>`;
   
   leavePlayers.forEach(player => {
     const timeStr = formatFullTimestamp(player.timestamp); const li = document.createElement("li"); const metaDiv = document.createElement("div"); metaDiv.className = "player-meta"; const nameSpan = document.createElement("span"); nameSpan.innerHTML = `<b>${player.name}</b>`; metaDiv.appendChild(nameSpan); const idClass = player.identity === "季租" ? "bg-blue" : "bg-green"; const tagSpan = document.createElement("span"); tagSpan.className = `identity-tag ${idClass}`; tagSpan.innerText = player.identity === "季租" ? "季租(假)" : "散打(假)"; metaDiv.appendChild(tagSpan); li.appendChild(metaDiv); const timeDiv = document.createElement("div"); timeDiv.className = "time-tag"; timeDiv.innerText = timeStr; li.appendChild(timeDiv);
