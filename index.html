@@ -163,6 +163,8 @@
     .sub-title.season { color: #2563eb; }
     .sub-title.casual { color: #059669; }
     .empty-hint { font-size: 12px; color: var(--text-light); padding: 6px 4px; }
+    .over-line { font-size: 11px; color: #ea580c; border-top: 1px dashed #fdba74; margin: 6px 0 4px; padding-top: 4px; text-align: center; }
+    .bg-gray { background-color: #94a3b8; }
     /* 正取兩欄較窄：標籤欄縮小 */
     .attend-split li { grid-template-columns: 20px minmax(0, 1fr) 56px 60px auto; }
     .side-col { display: flex; flex-direction: column; gap: 16px; }
@@ -289,14 +291,14 @@
 
   <div class="columns-container">
     <div class="card">
-      <div class="list-title">🟢 正取 (<span id="attendCount">0</span>/<span id="capCount">20</span>)</div>
+      <div class="list-title" id="attendTitle">🟢 正取 (<span id="attendCount">0</span>/<span id="capCount">20</span>)</div>
       <div class="attend-split">
         <div>
           <div class="sub-title season">🔵 季租（<span id="seasonCount">0</span>）</div>
           <ul id="attendList"></ul>
         </div>
         <div>
-          <div class="sub-title casual">🟢 散打遞補（<span id="casualCount">0</span>）</div>
+          <div class="sub-title casual"><span id="casualTitle">🟢 散客</span>（<span id="casualCount">0</span>）</div>
           <ul id="attendCasualList"></ul>
         </div>
       </div>
@@ -524,7 +526,7 @@ function updateSystemStatus() {
   const s = slotCfg();
   const md = d => d.slice(5).replace('-', '/');
   document.getElementById("slotBanner").innerText = `目前報名：${s.label} ${s.time}（${md(activeSession.gameDateStr)} 週一）`;
-  document.getElementById("capCount").innerText = s.cap;
+  const capEl = document.getElementById("capCount"); if (capEl) capEl.innerText = s.cap;
   const inactive = slotInactiveReason(currentSelectedDateStr);
   document.getElementById("formCard").style.display = inactive ? "none" : "";
   submitBtn.disabled = !!inactive;
@@ -532,15 +534,15 @@ function updateSystemStatus() {
   const open = md(activeSession.openDateStr), reg = md(activeSession.regDeadlineDateStr), fin = md(activeSession.deadlineDateStr);
   let msg = `📅 <b>本次球聚：${md(activeSession.gameDateStr)} (一) ${s.label} ${s.time}</b><br>`;
   msg += `🔹 季租：<b>${open} (二) 18:00 ～ ${reg} (日) 18:00</b> 前確認出席或請假<br>`;
-  msg += `🔸 散客：<b>${open} (二) 18:00</b> 起報名，依報名先後排候補<br>`;
-  msg += `⏰ <b>${reg} (日) 18:00 截止</b>：散客依序遞補正取；之後到 <b>${fin} (一) 17:00</b> 仍可請假（空位由候補自動遞補），散客也還能加入候補<br>`;
+  msg += `🔸 散客：<b>${open} (二) 18:00</b> 起報名，依報名先後排序<br>`;
+  msg += `⏰ <b>${reg} (日) 18:00 截止統計</b>：季租＋散客前 20 人為正取，超過的散客列入候補；之後到 <b>${fin} (一) 17:00</b> 仍可請假（空位由候補自動遞補），散客也還能加入候補<br>`;
 
   if (inactive) {
     msg += `📢 <b>目前狀態：【🔒 ${inactive}】</b>`;
   } else if (now < activeSession.openTime) {
     msg += `📢 <b>目前狀態：【🔒 尚未開放，${open} (二) 18:00 開放報名】</b>`;
   } else if (now < activeSession.regDeadline) {
-    msg += `📢 <b>目前狀態：【🟢 開放報名中】散客先排候補，週日 18:00 截止後依序遞補</b>`;
+    msg += `📢 <b>目前狀態：【🟢 開放報名中】週日 18:00 統計正取，超過 20 人才有候補</b>`;
   } else if (now < activeSession.deadline) {
     msg += `📢 <b>目前狀態：【🟡 已截止並完成遞補】仍可請假，散客可加入候補</b>`;
   } else {
@@ -584,6 +586,7 @@ function renderList(data) {
   
   let finalAttendSeasonListHTML = [];
   let finalAttendCasualListHTML = [];
+  let overLineAdded = false;
 
   players.forEach(player => {
     if (player.status === "請假") return;
@@ -603,13 +606,17 @@ function renderList(data) {
     } else { 
       let idx = casualPlayers.findIndex(c => c.name === player.name); 
       if (isClosed) { 
+        // 週日 18:00 統計後：前面補滿 20 人為正取，超過的才是候補
         if (idx !== -1 && idx < availableSlots) { 
-          idClass = "bg-green"; labelText = `遞補 ${idx + 1}`; finalAttendCount++; 
+          idClass = "bg-green"; labelText = `散客 ${idx + 1}`; finalAttendCount++; 
         } else { 
-          idClass = "bg-orange"; labelText = `散打(候 ${idx - availableSlots + 1})`; isWaitZone = true; finalWaitCount++; 
+          idClass = "bg-orange"; labelText = `候補 ${idx - availableSlots + 1}`; isWaitZone = true; finalWaitCount++; 
         } 
       } else { 
-        idClass = "bg-orange"; labelText = `散打(候 ${idx + 1})`; isWaitZone = true; finalWaitCount++; 
+        // 週日 18:00 前：散客都只是「報名」，還不分正取／候補
+        const within = idx < availableSlots;
+        idClass = within ? "bg-green" : "bg-gray"; labelText = `散客 ${idx + 1}`;
+        if (!within && !overLineAdded) { finalAttendCasualListHTML.push("OVERLINE"); overLineAdded = true; }
       } 
     }
     
@@ -642,11 +649,26 @@ function renderList(data) {
   });
   
   finalAttendSeasonListHTML.forEach(el => attendList.appendChild(el));
-  finalAttendCasualListHTML.forEach(el => attendCasualList.appendChild(el));
+  finalAttendCasualListHTML.forEach(el => {
+    if (el === "OVERLINE") {
+      const d = document.createElement("div"); d.className = "over-line";
+      d.innerText = "以下目前超過 20 人，週日 18:00 統計後列為候補";
+      attendCasualList.appendChild(d);
+    } else attendCasualList.appendChild(el);
+  });
+  const casualShown = finalAttendCasualListHTML.filter(el => el !== "OVERLINE").length;
   document.getElementById("seasonCount").innerText = finalAttendSeasonListHTML.length;
-  document.getElementById("casualCount").innerText = finalAttendCasualListHTML.length;
-  if (!finalAttendCasualListHTML.length) {
-    attendCasualList.innerHTML = `<div class="empty-hint">${isClosed ? "無散打遞補" : "截止後依候補順序遞補"}</div>`;
+  document.getElementById("casualCount").innerText = casualShown;
+  document.getElementById("casualTitle").innerText = isClosed ? "🟢 散客正取" : "🟢 散客報名";
+  const cap = slotCfg().cap;
+  document.getElementById("attendTitle").innerHTML = isClosed
+    ? `🟢 正取 (<span id="attendCount">0</span>/<span id="capCount">${cap}</span>)`
+    : `🟢 出賽報名 (<span id="attendCount">0</span> 人)<span style="font-size:12px;font-weight:500;color:var(--text-light);margin-left:6px;">週日 18:00 統計正取 ${cap} 人</span>`;
+  if (!casualShown) {
+    attendCasualList.innerHTML = `<div class="empty-hint">${isClosed ? "無散客正取" : "尚無散客報名"}</div>`;
+  }
+  if (!isClosed && !finalWaitCount) {
+    waitList.innerHTML = `<div class="empty-hint">週日 18:00 統計後，超過 ${cap} 人的散客才會列入候補；有人請假時依序遞補</div>`;
   }
   if (!finalAttendSeasonListHTML.length) attendList.innerHTML = `<div class="empty-hint">尚無季租報名</div>`;
   
@@ -655,7 +677,7 @@ function renderList(data) {
     if (isAdminMode) { const delBtn = document.createElement("button"); delBtn.innerText = "❌ 刪除"; delBtn.style.cssText = "align-self:flex-end; font-size:11px; margin-top:5px; cursor:pointer; width:auto; padding:2px 8px; background:#ef4444;"; delBtn.addEventListener("click", () => { database.ref(`${slotPath(currentSelectedDateStr)}/${player.name}`).remove(); }); li.appendChild(delBtn); } leaveList.appendChild(li);
   });
   
-  document.getElementById("attendCount").innerText = finalAttendCount; 
+  document.getElementById("attendCount").innerText = isClosed ? finalAttendCount : (seasonAttendCount + casualPlayers.length); 
   document.getElementById("waitCount").innerText = finalWaitCount; 
   document.getElementById("leaveCount").innerText = leavePlayers.length;
 }
