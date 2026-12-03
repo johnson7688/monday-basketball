@@ -264,7 +264,7 @@
     <div class="status-msg" id="deadlineMessage">載入系統狀態中...</div>
   </div>
 
-  <div class="card form-card">
+  <div class="card form-card" id="formCard">
     <div class="slot-banner" id="slotBanner"></div>
     <div class="form-group">
       <label for="name">您的姓名：</label>
@@ -388,15 +388,22 @@ function calculateSessionDetailsForDate(targetMonday) {
   openTime.setDate(targetMonday.getDate() - 6); 
   openTime.setHours(18, 0, 0, 0); 
   
+  // 報名截止：球聚前一天（週日）18:00 —— 之後不能新增報名，散打開始依序遞補
+  const regDeadline = new Date(targetMonday);
+  regDeadline.setDate(targetMonday.getDate() - 1);
+  regDeadline.setHours(18, 0, 0, 0);
+
+  // 請假截止：球聚當天（週一）17:00 —— 之前仍可請假，候補自動遞補；之後全部鎖定
   const finalDeadline = new Date(targetMonday); 
-  // 截止時間：球聚當天（週一）17:00
   finalDeadline.setHours(17, 0, 0, 0);
   
   return { 
     gameDateStr: dateStr, 
     openDateStr: formatDateToYYYYMMDD(openTime), 
+    regDeadlineDateStr: formatDateToYYYYMMDD(regDeadline),
     deadlineDateStr: formatDateToYYYYMMDD(finalDeadline), 
     openTime, 
+    regDeadline,
     deadline: finalDeadline 
   };
 }
@@ -515,29 +522,33 @@ function updateSystemStatus() {
   if (!activeSession) return;
   
   const s = slotCfg();
-  document.getElementById("slotBanner").innerText = `目前報名：${s.label} ${s.time}（${activeSession.gameDateStr}）`;
+  const md = d => d.slice(5).replace('-', '/');
+  document.getElementById("slotBanner").innerText = `目前報名：${s.label} ${s.time}（${md(activeSession.gameDateStr)} 週一）`;
   document.getElementById("capCount").innerText = s.cap;
   const inactive = slotInactiveReason(currentSelectedDateStr);
+  document.getElementById("formCard").style.display = inactive ? "none" : "";
   submitBtn.disabled = !!inactive;
+
+  const open = md(activeSession.openDateStr), reg = md(activeSession.regDeadlineDateStr), fin = md(activeSession.deadlineDateStr);
+  let msg = `📅 <b>本次球聚：${md(activeSession.gameDateStr)} (一) ${s.label} ${s.time}</b><br>`;
+  msg += `🔹 季租：<b>${open} (二) 18:00 ～ ${reg} (日) 18:00</b> 前確認出席或請假<br>`;
+  msg += `🔸 散客：<b>${open} (二) 18:00</b> 起報名，依報名先後排候補<br>`;
+  msg += `⏰ <b>${reg} (日) 18:00 截止</b>：散客依序遞補正取；之後到 <b>${fin} (一) 17:00</b> 仍可請假（空位由候補自動遞補），散客也還能加入候補<br>`;
+
   if (inactive) {
-    deadlineMessage.innerHTML = `📅 <b>${activeSession.gameDateStr} (週一) ${s.label} ${s.time}</b><br>📢 <b>${inactive}</b>`;
-    return;
-  }
-  let msg = `📅 <b>本次球聚日期：${activeSession.gameDateStr} (週一) ${s.label} ${s.time}</b><br>`;
-  const isOpen = now >= activeSession.openTime && now < activeSession.deadline;
-  
-  msg += `🔹 季租登記：<b>${activeSession.openDateStr}</b> (二) 18:00 ~ <b>${activeSession.deadlineDateStr}</b> (一) 17:00 (${isOpen ? '🟢 開放中' : '🔒 已截止'})<br>`;
-  msg += `🔸 散打登記：<b>${activeSession.openDateStr}</b> (二) 18:00 ~ <b>${activeSession.deadlineDateStr}</b> (一) 17:00 (${isOpen ? '🟢 開放中' : '🔒 已截止'})<br>`;
-  
-  if (now < activeSession.openTime) {
-    msg += `📢 <b>目前狀態：【🔒 尚未開放登記】</b>`;
-  } else if (now >= activeSession.deadline) {
-    msg += `📢 <b>目前狀態：【🔒 登記已截止，系統鎖定中】</b>`;
+    msg += `📢 <b>目前狀態：【🔒 ${inactive}】</b>`;
+  } else if (now < activeSession.openTime) {
+    msg += `📢 <b>目前狀態：【🔒 尚未開放，${open} (二) 18:00 開放報名】</b>`;
+  } else if (now < activeSession.regDeadline) {
+    msg += `📢 <b>目前狀態：【🟢 開放報名中】散客先排候補，週日 18:00 截止後依序遞補</b>`;
+  } else if (now < activeSession.deadline) {
+    msg += `📢 <b>目前狀態：【🟡 已截止並完成遞補】仍可請假，散客可加入候補</b>`;
   } else {
-    msg += `📢 <b>目前狀態：【🟢 開放登記中，散打一律於候補區排隊，待週一 17:00 截止後才進行遞補】</b>`;
+    msg += `📢 <b>目前狀態：【🔒 已鎖定】</b>`;
   }
   deadlineMessage.innerHTML = msg;
 }
+setInterval(() => { updateSystemStatus(); renderList(rawCachedData); }, 30000);
 setInterval(updateSystemStatus, 5000);
 
 adminBtn.addEventListener("click", () => {
@@ -555,7 +566,7 @@ function renderList(data) {
   
   const now = new Date();
   const activeSession = sessionOptionsData[currentSelectedDateStr];
-  const isClosed = activeSession ? now >= activeSession.deadline : true;
+  const isClosed = activeSession ? now >= activeSession.regDeadline : true; // 週日 18:00 後散打開始遞補
   
   let seasonAttendCount = 0; let casualPlayers = []; let leavePlayers = [];
   
@@ -650,14 +661,24 @@ function renderList(data) {
 }
 
 submitBtn.addEventListener("click", () => {
-  const name = nameInput.value.trim(); const identity = identitySelect.value; const status = document.querySelector('input[name="status"]:checked').value; const now = new Date();
+  const name = nameInput.value.trim(); let identity = identitySelect.value; const status = document.querySelector('input[name="status"]:checked').value; const now = new Date();
   const activeSession = sessionOptionsData[currentSelectedDateStr];
   if (!activeSession) return;
   if (!name) { alert("請輸入姓名！"); return; } 
   const inactive = slotInactiveReason(currentSelectedDateStr);
   if (inactive) { alert(`抱歉！${inactive}。`); return; }
   if (now < activeSession.openTime) { alert(`抱歉！【${currentSelectedDateStr}】球聚尚未開放登記。`); return; } 
-  if (now >= activeSession.deadline && !isAdminMode) { alert("🔒 本期報名已截止，目前系統已鎖定，無法再進行新增或修改意願。"); return; }
+  if (now >= activeSession.deadline && !isAdminMode) { alert("🔒 請假已於週一 17:00 截止，名單已鎖定，無法再修改。"); return; }
+  const existing = rawCachedData[name];
+  const afterReg = now >= activeSession.regDeadline;
+  if (afterReg && !isAdminMode) {
+    // 截止後請假：沿用名單上原本的身分，避免選錯身分
+    if (status === "請假" && existing) identity = existing.identity;
+    if (status === "出賽" && identity === "季租") { alert("⏰ 季租需在週日 18:00 前確認出席，截止後只能「請假」。\n若當天臨時可以來，請以散客身分排候補。"); return; }
+  }
+  if (existing && existing.status === status && existing.identity === identity) {
+    alert(`【${name}】已經是「${identity}・${status}」，不用重複送出。\n（重複送出會變成重新排隊）`); return;
+  }
   
   submitBtn.disabled = true; submitBtn.innerText = "處理中...";
   const slotLabel = `${slotCfg().label} ${slotCfg().time}`;
@@ -669,7 +690,11 @@ submitBtn.addEventListener("click", () => {
     status: status, 
     timestamp: firebase.database.ServerValue.TIMESTAMP 
   }).then(() => { 
-    alert(`🎉 【${name}】${currentSelectedDateStr}（${slotLabel}）的資料已更新成功！\n兩個時段都要打，請切換時段再報名一次。`); 
+    alert(status === "請假"
+      ? `💤 【${name}】${currentSelectedDateStr}（${slotLabel}）已登記請假。`
+      : (identity !== "季租" && afterReg
+          ? `🟠 【${name}】已加入候補（排在目前候補最後面）。有人請假會自動遞補。`
+          : `🎉 【${name}】${currentSelectedDateStr}（${slotLabel}）報名成功！\n兩個時段都要打，請切換時段再報名一次。`)); 
     nameInput.value = ""; 
   }).catch(err => {
     alert("儲存失敗：" + err.message);
